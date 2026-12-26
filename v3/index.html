@@ -1,0 +1,1327 @@
+<!DOCTYPE html>
+<html lang="en">
+<head>
+  <meta charset="UTF-8" />
+  <meta name="viewport" content="width=device-width, initial-scale=1.0, maximum-scale=1.0, user-scalable=no" />
+  <meta name="theme-color" content="#000000" />
+  <meta name="apple-mobile-web-app-capable" content="yes" />
+  <meta name="apple-mobile-web-app-status-bar-style" content="black" />
+  <title>Sakumaps v3</title>
+  <link id="pwa-manifest" rel="manifest" />
+  <link rel="stylesheet" href="https://unpkg.com/leaflet@1.9.4/dist/leaflet.css" crossorigin="" />
+  <style>
+    :root {
+      --bg: #000000;
+      --panel: #0a0f0c;
+      --border: #1b3826;
+      --green: #00ff66;
+      --green-dim: #00993d;
+      --green-faint: rgba(0, 255, 102, 0.12);
+      --amber: #ffbe0b;
+      --red: #ff4d4d;
+      --text: #d8f8e5;
+      --muted: #6e9b80;
+      --font-mono: ui-monospace, SFMono-Regular, Menlo, Monaco, Consolas, monospace;
+      --font-sans: system-ui, -apple-system, Segoe UI, Roboto, sans-serif;
+    }
+
+    * {
+      box-sizing: border-box;
+      margin: 0;
+      padding: 0;
+      -webkit-tap-highlight-color: transparent;
+    }
+
+    html, body {
+      width: 100%;
+      height: 100%;
+      background: var(--bg);
+      color: var(--text);
+      font-family: var(--font-sans);
+      overflow: hidden;
+      display: flex;
+      flex-direction: column;
+    }
+
+    header {
+      background: var(--panel);
+      border-bottom: 1px solid var(--border);
+      padding: 8px 10px;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      z-index: 1000;
+    }
+
+    .top-row {
+      display: flex;
+      align-items: center;
+      justify-content: space-between;
+      gap: 6px;
+    }
+
+    .brand {
+      font-family: var(--font-mono);
+      font-weight: 700;
+      font-size: 13px;
+      letter-spacing: 0.06em;
+      color: var(--green);
+      display: flex;
+      align-items: center;
+      gap: 6px;
+    }
+
+    .pulse-dot {
+      width: 8px;
+      height: 8px;
+      border-radius: 50%;
+      background: var(--amber);
+      box-shadow: 0 0 8px var(--amber);
+      animation: pulse 1.5s infinite;
+    }
+
+    .pulse-dot.locked {
+      background: var(--green);
+      box-shadow: 0 0 8px var(--green);
+    }
+
+    .pulse-dot.error {
+      background: var(--red);
+      box-shadow: 0 0 8px var(--red);
+      animation: none;
+    }
+
+    @keyframes pulse {
+      0%, 100% { opacity: 1; transform: scale(1); }
+      50% { opacity: 0.35; transform: scale(0.8); }
+    }
+
+    .btn-group {
+      display: flex;
+      gap: 5px;
+      align-items: center;
+    }
+
+    button {
+      background: #0f1a14;
+      color: var(--text);
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 5px 9px;
+      font-size: 12px;
+      font-family: var(--font-mono);
+      cursor: pointer;
+      transition: background 0.15s, border-color 0.15s;
+      white-space: nowrap;
+    }
+
+    button:hover {
+      border-color: var(--green-dim);
+    }
+
+    button:active {
+      background: var(--green-faint);
+    }
+
+    button.primary {
+      background: rgba(0, 255, 102, 0.14);
+      border-color: var(--green);
+      color: var(--green);
+      font-weight: 700;
+    }
+
+    button.danger {
+      border-color: #5c1d1d;
+      color: var(--red);
+    }
+
+    button.active-toggle {
+      background: var(--green);
+      color: #000;
+      border-color: var(--green);
+      font-weight: 700;
+    }
+
+    .telemetry-grid {
+      display: grid;
+      grid-template-columns: 1.3fr 1fr 0.9fr;
+      gap: 6px;
+      background: #050806;
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 5px 8px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+    }
+
+    .tele-cell {
+      display: flex;
+      flex-direction: column;
+      gap: 2px;
+      overflow: hidden;
+    }
+
+    .tele-label {
+      color: var(--muted);
+      font-size: 9px;
+      text-transform: uppercase;
+      letter-spacing: 0.05em;
+    }
+
+    .tele-val {
+      color: var(--text);
+      white-space: nowrap;
+      overflow: hidden;
+      text-overflow: ellipsis;
+    }
+
+    .acc-bar-wrap {
+      width: 100%;
+      height: 4px;
+      background: #13241a;
+      border-radius: 2px;
+      overflow: hidden;
+      margin-top: 2px;
+    }
+
+    .acc-bar-fill {
+      height: 100%;
+      width: 0%;
+      background: var(--amber);
+      transition: width 0.3s, background 0.3s;
+    }
+
+    main {
+      position: relative;
+      flex: 1;
+      width: 100%;
+      overflow: hidden;
+      background: #000;
+    }
+
+    #blackCanvas {
+      display: block;
+      width: 100%;
+      height: 100%;
+      touch-action: none;
+      cursor: crosshair;
+    }
+
+    #osmMap {
+      position: absolute;
+      inset: 0;
+      width: 100%;
+      height: 100%;
+      display: none;
+      background: #0b0f0d;
+      z-index: 10;
+    }
+
+    .hud-bottom-left {
+      position: absolute;
+      bottom: 12px;
+      left: 12px;
+      z-index: 20;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      pointer-events: auto;
+    }
+
+    .hud-bottom-right {
+      position: absolute;
+      bottom: 12px;
+      right: 12px;
+      z-index: 20;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+      align-items: flex-end;
+    }
+
+    .hud-pill {
+      background: rgba(5, 10, 7, 0.88);
+      border: 1px solid var(--border);
+      padding: 4px 8px;
+      border-radius: 4px;
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--muted);
+      backdrop-filter: blur(4px);
+    }
+
+    .modal-backdrop {
+      position: fixed;
+      inset: 0;
+      background: rgba(0, 0, 0, 0.72);
+      z-index: 2000;
+      display: none;
+      align-items: flex-end;
+      justify-content: center;
+      padding: 10px;
+    }
+
+    .modal-backdrop.open {
+      display: flex;
+    }
+
+    .modal-card {
+      width: 100%;
+      max-width: 460px;
+      background: var(--panel);
+      border: 1px solid var(--green-dim);
+      border-radius: 8px;
+      padding: 14px;
+      display: flex;
+      flex-direction: column;
+      gap: 10px;
+      box-shadow: 0 10px 30px rgba(0, 0, 0, 0.9);
+      margin-bottom: env(safe-area-inset-bottom, 6px);
+    }
+
+    .modal-header {
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      border-bottom: 1px solid var(--border);
+      padding-bottom: 8px;
+    }
+
+    .modal-title {
+      font-family: var(--font-mono);
+      font-size: 13px;
+      font-weight: 700;
+      color: var(--green);
+    }
+
+    .field-group {
+      display: flex;
+      flex-direction: column;
+      gap: 4px;
+    }
+
+    .field-group label {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--muted);
+    }
+
+    input, textarea, select {
+      width: 100%;
+      background: #040705;
+      border: 1px solid var(--border);
+      color: var(--text);
+      border-radius: 4px;
+      padding: 7px 9px;
+      font-family: var(--font-mono);
+      font-size: 12px;
+      outline: none;
+    }
+
+    input:focus, textarea:focus, select:focus {
+      border-color: var(--green);
+    }
+
+    .coord-row {
+      display: grid;
+      grid-template-columns: 1fr 1fr;
+      gap: 8px;
+    }
+
+    .detail-meta {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--muted);
+      background: #050806;
+      border: 1px solid var(--border);
+      padding: 8px;
+      border-radius: 4px;
+      line-height: 1.55;
+    }
+
+    .detail-note {
+      font-size: 13px;
+      color: var(--text);
+      line-height: 1.45;
+      white-space: pre-wrap;
+    }
+
+    .modal-actions {
+      display: flex;
+      justify-content: flex-end;
+      gap: 8px;
+      margin-top: 4px;
+    }
+
+    .list-scroll {
+      max-height: 55vh;
+      overflow-y: auto;
+      display: flex;
+      flex-direction: column;
+      gap: 6px;
+    }
+
+    .place-item {
+      background: #050806;
+      border: 1px solid var(--border);
+      border-radius: 4px;
+      padding: 8px;
+      display: flex;
+      justify-content: space-between;
+      align-items: center;
+      cursor: pointer;
+    }
+
+    .place-item:hover {
+      border-color: var(--green-dim);
+    }
+
+    .place-item-name {
+      font-weight: 600;
+      font-size: 13px;
+      color: var(--text);
+    }
+
+    .place-item-sub {
+      font-family: var(--font-mono);
+      font-size: 11px;
+      color: var(--muted);
+      margin-top: 2px;
+    }
+
+    .user-leaflet-dot {
+      width: 16px;
+      height: 16px;
+      background: #38bdf8;
+      border: 2px solid #fff;
+      border-radius: 50%;
+      box-shadow: 0 0 10px #38bdf8;
+    }
+  </style>
+</head>
+<body>
+
+  <header>
+    <div class="top-row">
+      <div class="brand">
+        <span id="gpsDot" class="pulse-dot"></span>
+        <span>Sakumaps v3</span>
+        <span id="offlineBadge" style="display:none;color:var(--amber);font-size:10px;">[OFFLINE]</span>
+      </div>
+      <div class="btn-group">
+        <button id="btnRecordGps" class="primary">+ Record GPS</button>
+        <button id="btnToggleMap">Toggle OSM Map</button>
+        <button id="btnList">Places (<span id="placeCount">0</span>)</button>
+      </div>
+    </div>
+
+    <div class="telemetry-grid">
+      <div class="tele-cell">
+        <span class="tele-label">Current Fix (WGS84)</span>
+        <span class="tele-val" id="teleCoords">Acquiring signal...</span>
+      </div>
+      <div class="tele-cell">
+        <span class="tele-label">Accuracy / Best</span>
+        <span class="tele-val" id="teleAcc">-- m / -- m</span>
+        <div class="acc-bar-wrap"><div id="accBarFill" class="acc-bar-fill"></div></div>
+      </div>
+      <div class="tele-cell">
+        <span class="tele-label">Status / Alt</span>
+        <span class="tele-val" id="teleStatus">Waiting</span>
+      </div>
+    </div>
+  </header>
+
+  <main>
+    <canvas id="blackCanvas"></canvas>
+    <div id="osmMap"></div>
+
+    <div class="hud-bottom-left" id="canvasHudLeft">
+      <div class="hud-pill">Tap to add • Pinch or scroll to zoom • Drag to pan</div>
+      <div class="btn-group">
+        <button id="btnZoomOut">-</button>
+        <button id="btnZoomIn">+</button>
+        <button id="btnRecenter">Center</button>
+        <button id="btnResetBest" title="Reset best accuracy tracker">Reset Best</button>
+      </div>
+    </div>
+
+    <div class="hud-bottom-right" id="canvasHudRight">
+      <div class="hud-pill" id="zoomLabel">Zoom: z17.0 (max 19)</div>
+      <div class="hud-pill" id="accRadiusLabel">Acc Radius: --</div>
+      <button id="btnSimGps" style="display:none;">Use Demo GPS</button>
+    </div>
+  </main>
+
+  <!-- Add / Edit Place Modal -->
+  <div class="modal-backdrop" id="formModal">
+    <div class="modal-card">
+      <div class="modal-header">
+        <span class="modal-title" id="formModalTitle">RECORD PLACE</span>
+        <button id="btnCloseForm">Close</button>
+      </div>
+      <div class="field-group">
+        <label for="placeName">Place Name</label>
+        <input type="text" id="placeName" placeholder="e.g., Survey Marker A, Trail Junction" />
+      </div>
+      <div class="coord-row">
+        <div class="field-group">
+          <label for="placeLat">Latitude</label>
+          <input type="number" step="any" id="placeLat" />
+        </div>
+        <div class="field-group">
+          <label for="placeLon">Longitude</label>
+          <input type="number" step="any" id="placeLon" />
+        </div>
+      </div>
+      <div class="coord-row">
+        <div class="field-group">
+          <label for="placeSource">Source / Accuracy</label>
+          <input type="text" id="placeSource" readonly />
+        </div>
+        <div class="field-group">
+          <label for="placeColor">Marker Color</label>
+          <select id="placeColor">
+            <option value="#00ff66">Green</option>
+            <option value="#ffbe0b">Amber</option>
+            <option value="#38bdf8">Cyan</option>
+            <option value="#ff5964">Red</option>
+          </select>
+        </div>
+      </div>
+      <div class="field-group">
+        <label for="placeNote">Notes</label>
+        <textarea id="placeNote" rows="2" placeholder="Optional field notes..."></textarea>
+      </div>
+      <div class="modal-actions">
+        <button id="btnCancelForm">Cancel</button>
+        <button id="btnSavePlace" class="primary">Save Place</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Place Detail Modal -->
+  <div class="modal-backdrop" id="detailModal">
+    <div class="modal-card">
+      <div class="modal-header">
+        <span class="modal-title" id="detailTitle">PLACE DETAILS</span>
+        <button id="btnCloseDetail">Close</button>
+      </div>
+      <div class="detail-meta" id="detailMeta"></div>
+      <div class="detail-note" id="detailNote"></div>
+      <div class="modal-actions">
+        <button id="btnDeletePlace" class="danger">Delete</button>
+        <button id="btnEditPlace" class="primary">Edit Place</button>
+      </div>
+    </div>
+  </div>
+
+  <!-- Saved Places List Modal -->
+  <div class="modal-backdrop" id="listModal">
+    <div class="modal-card">
+      <div class="modal-header">
+        <span class="modal-title">SAVED PLACES</span>
+        <div class="btn-group">
+          <button id="btnExportJson">Export JSON</button>
+          <button id="btnCloseList">Close</button>
+        </div>
+      </div>
+      <div class="list-scroll" id="placesListContainer"></div>
+    </div>
+  </div>
+
+  <script src="https://unpkg.com/leaflet@1.9.4/dist/leaflet.js" crossorigin=""></script>
+  <script>
+    (() => {
+      // --- 1. PWA Manifest & Offline Cache Setup ---
+      const svgIcon = `data:image/svg+xml;utf8,${encodeURIComponent(
+        `<svg xmlns="http://www.w3.org/2000/svg" viewBox="0 0 192 192">
+          <rect width="192" height="192" fill="#000000"/>
+          <circle cx="96" cy="96" r="54" fill="none" stroke="#00ff66" stroke-width="5"/>
+          <circle cx="96" cy="96" r="10" fill="#38bdf8"/>
+        </svg>`
+      )}`;
+
+      const manifestObj = {
+        name: "GPS Field Plotter",
+        short_name: "GPS Plotter",
+        start_url: location.href,
+        display: "standalone",
+        background_color: "#000000",
+        theme_color: "#000000",
+        icons: [{ src: svgIcon, sizes: "192x192", type: "image/svg+xml" }]
+      };
+      const manifestBlob = new Blob([JSON.stringify(manifestObj)], { type: "application/manifest+json" });
+      document.getElementById("pwa-manifest").href = URL.createObjectURL(manifestBlob);
+
+      if ("caches" in window) {
+        caches.open("gps-plotter-offline-v3").then(cache => {
+          const urls = [
+            location.href,
+            "https://unpkg.com/leaflet@1.9.4/dist/leaflet.css",
+            "https://unpkg.com/leaflet@1.9.4/dist/leaflet.js"
+          ];
+          urls.forEach(u => cache.add(u).catch(() => {}));
+        });
+      }
+
+      const updateOnlineStatus = () => {
+        document.getElementById("offlineBadge").style.display = navigator.onLine ? "none" : "inline";
+      };
+      window.addEventListener("online", updateOnlineStatus);
+      window.addEventListener("offline", updateOnlineStatus);
+      updateOnlineStatus();
+
+      // --- 2. State & Persistence ---
+      const STORAGE_KEY = "gps_field_plotter_places_v1";
+      let places = [];
+      try {
+        places = JSON.parse(localStorage.getItem(STORAGE_KEY) || "[]");
+      } catch (e) {
+        places = [];
+      }
+
+      const savePlacesToStorage = () => {
+        localStorage.setItem(STORAGE_KEY, JSON.stringify(places));
+        document.getElementById("placeCount").textContent = places.length;
+        renderOsmMarkers();
+        renderBlackCanvas();
+      };
+
+      // Shared Web Mercator Slippy-Map Viewport State (synced with Leaflet OSM)
+      const MIN_ZOOM = 2;
+      const MAX_ZOOM = 19;
+      const TILE_SIZE = 256;
+
+      const state = {
+        lat: null,
+        lon: null,
+        accuracy: null,
+        bestAccuracy: Infinity,
+        altitude: null,
+        heading: null,
+        speed: null,
+        lastUpdate: null,
+        gpsError: null,
+        // Camera center & fractional slippy-map zoom level
+        viewLat: -6.284512,
+        viewLon: 106.993418,
+        viewZoom: 17,
+        hasCenteredOnGps: false,
+        isOsmMode: false,
+        editingId: null,
+        selectedId: null,
+        hitTargets: []
+      };
+
+      // --- 3. Web Mercator & Geodesy Utilities ---
+      const R_EARTH = 6378137;
+
+      function clampZoom(z) {
+        return Math.max(MIN_ZOOM, Math.min(MAX_ZOOM, z));
+      }
+
+      function latLonToWorldPx(lat, lon, zoom) {
+        const scale = TILE_SIZE * Math.pow(2, zoom);
+        const clampedLat = Math.max(-85.05112878, Math.min(85.05112878, lat));
+        const x = ((lon + 180) / 360) * scale;
+        const sinLat = Math.sin((clampedLat * Math.PI) / 180);
+        const y = (0.5 - Math.log((1 + sinLat) / (1 - sinLat)) / (4 * Math.PI)) * scale;
+        return { x, y };
+      }
+
+      function worldPxToLatLon(x, y, zoom) {
+        const scale = TILE_SIZE * Math.pow(2, zoom);
+        const lon = (x / scale) * 360 - 180;
+        const n = Math.PI - (2 * Math.PI * y) / scale;
+        const lat = (180 / Math.PI) * Math.atan(0.5 * (Math.exp(n) - Math.exp(-n)));
+        return { lat, lon };
+      }
+
+      function metersPerPxAtLatZoom(lat, zoom) {
+        return (156543.03392 * Math.cos((lat * Math.PI) / 180)) / Math.pow(2, zoom);
+      }
+
+      function latLonToOffset(lat1, lon1, lat2, lon2) {
+        const avgLatRad = (((lat1 + lat2) / 2) * Math.PI) / 180;
+        const northMeters = ((lat2 - lat1) * Math.PI / 180) * R_EARTH;
+        const eastMeters = ((lon2 - lon1) * Math.PI / 180) * R_EARTH * Math.cos(avgLatRad);
+        const distance = Math.hypot(eastMeters, northMeters);
+        const bearing = (Math.atan2(eastMeters, northMeters) * 180 / Math.PI + 360) % 360;
+        return { eastMeters, northMeters, distance, bearing };
+      }
+
+      function formatDistance(m) {
+        if (m < 1000) return `${m.toFixed(1)} m`;
+        return `${(m / 1000).toFixed(2)} km`;
+      }
+
+      function formatDateReadable(ts) {
+        const d = new Date(ts);
+        const months = ["Jan", "Feb", "Mar", "Apr", "May", "Jun", "Jul", "Aug", "Sep", "Oct", "Nov", "Dec"];
+        const pad = n => String(n).padStart(2, "0");
+        return `${d.getDate()} ${months[d.getMonth()]} ${d.getFullYear()}, ${pad(d.getHours())}:${pad(d.getMinutes())}`;
+      }
+
+      // --- 4. High-Accuracy GPS Tracking ---
+      const gpsDot = document.getElementById("gpsDot");
+      const teleCoords = document.getElementById("teleCoords");
+      const teleAcc = document.getElementById("teleAcc");
+      const teleStatus = document.getElementById("teleStatus");
+      const accBarFill = document.getElementById("accBarFill");
+      const btnSimGps = document.getElementById("btnSimGps");
+      const accRadiusLabel = document.getElementById("accRadiusLabel");
+
+      function onPositionSuccess(pos) {
+        const c = pos.coords;
+        state.lat = c.latitude;
+        state.lon = c.longitude;
+        state.accuracy = c.accuracy;
+        state.altitude = c.altitude;
+        state.heading = c.heading;
+        state.speed = c.speed;
+        state.lastUpdate = pos.timestamp;
+        state.gpsError = null;
+
+        if (!state.hasCenteredOnGps) {
+          state.viewLat = c.latitude;
+          state.viewLon = c.longitude;
+          state.hasCenteredOnGps = true;
+          if (leafletMap) {
+            syncingFromState = true;
+            leafletMap.setView([state.viewLat, state.viewLon], state.viewZoom, { animate: false });
+            syncingFromState = false;
+          }
+        }
+
+        if (c.accuracy < state.bestAccuracy) {
+          state.bestAccuracy = c.accuracy;
+        }
+
+        btnSimGps.style.display = "none";
+        updateTelemetryUI();
+        updateOsmUserLocation();
+        renderBlackCanvas();
+      }
+
+      function onPositionError(err) {
+        state.gpsError = err.message || "GPS unavailable";
+        gpsDot.className = "pulse-dot error";
+        teleStatus.textContent = "GPS Denied/Err";
+        teleCoords.textContent = state.lat ? `${state.lat.toFixed(6)}, ${state.lon.toFixed(6)}` : "No GPS lock";
+        btnSimGps.style.display = "inline-block";
+        renderBlackCanvas();
+      }
+
+      function updateTelemetryUI() {
+        if (state.lat === null) return;
+        teleCoords.textContent = `${state.lat.toFixed(6)}, ${state.lon.toFixed(6)}`;
+
+        const curAcc = state.accuracy != null ? `±${state.accuracy.toFixed(1)}m` : "--";
+        const bestAcc = isFinite(state.bestAccuracy) ? `±${state.bestAccuracy.toFixed(1)}m` : "--";
+        teleAcc.textContent = `${curAcc} / ${bestAcc}`;
+        accRadiusLabel.textContent = state.accuracy != null ? `Acc Radius: ±${state.accuracy.toFixed(1)} m` : "Acc Radius: --";
+
+        const acc = state.accuracy || 50;
+        const pct = Math.max(8, Math.min(100, Math.round(100 - ((acc - 4) / 46) * 90)));
+        accBarFill.style.width = `${pct}%`;
+
+        if (acc <= 10) {
+          accBarFill.style.background = "var(--green)";
+          gpsDot.className = "pulse-dot locked";
+          teleStatus.textContent = state.altitude != null ? `HIGH | ${state.altitude.toFixed(0)}m` : "HIGH FIX";
+        } else if (acc <= 25) {
+          accBarFill.style.background = "var(--amber)";
+          gpsDot.className = "pulse-dot";
+          teleStatus.textContent = state.altitude != null ? `GOOD | ${state.altitude.toFixed(0)}m` : "GOOD FIX";
+        } else {
+          accBarFill.style.background = "var(--red)";
+          gpsDot.className = "pulse-dot";
+          teleStatus.textContent = "WAIT (COARSE)";
+        }
+      }
+
+      if ("geolocation" in navigator) {
+        navigator.geolocation.watchPosition(onPositionSuccess, onPositionError, {
+          enableHighAccuracy: true,
+          maximumAge: 0,
+          timeout: 15000
+        });
+      } else {
+        onPositionError({ message: "Geolocation unsupported" });
+      }
+
+      btnSimGps.addEventListener("click", () => {
+        onPositionSuccess({
+          coords: {
+            latitude: -6.284512,
+            longitude: 106.993418,
+            accuracy: 14.0,
+            altitude: 24,
+            heading: null,
+            speed: null
+          },
+          timestamp: Date.now()
+        });
+      });
+
+      document.getElementById("btnResetBest").addEventListener("click", () => {
+        state.bestAccuracy = state.accuracy || Infinity;
+        updateTelemetryUI();
+      });
+
+      // --- 5. OSM Slippy Map Integration (Synced Source of Zoom/Pan) ---
+      let leafletMap = null;
+      let userMarker = null;
+      let userAccCircle = null;
+      let placeLayerGroup = null;
+      let syncingFromState = false;
+
+      function updateZoomLabel() {
+        document.getElementById("zoomLabel").textContent = `Zoom: z${state.viewZoom.toFixed(1)} (max ${MAX_ZOOM})`;
+      }
+
+      function initOsmMap() {
+        if (leafletMap || typeof L === "undefined") return;
+
+        leafletMap = L.map("osmMap", {
+          zoomControl: true,
+          minZoom: MIN_ZOOM,
+          maxZoom: MAX_ZOOM,
+          zoomSnap: 0.25
+        }).setView([state.viewLat, state.viewLon], state.viewZoom);
+
+        L.tileLayer("https://{s}.tile.openstreetmap.org/{z}/{x}/{y}.png", {
+          minZoom: MIN_ZOOM,
+          maxZoom: MAX_ZOOM,
+          attribution: "&copy; OpenStreetMap contributors"
+        }).addTo(leafletMap);
+
+        placeLayerGroup = L.layerGroup().addTo(leafletMap);
+
+        leafletMap.on("moveend zoomend", () => {
+          if (syncingFromState) return;
+          const center = leafletMap.getCenter();
+          state.viewLat = center.lat;
+          state.viewLon = center.lng;
+          state.viewZoom = clampZoom(leafletMap.getZoom());
+          updateZoomLabel();
+        });
+
+        leafletMap.on("click", e => {
+          openFormModal({
+            lat: e.latlng.lat,
+            lon: e.latlng.lng,
+            source: "OSM Map Tap"
+          });
+        });
+
+        updateOsmUserLocation();
+        renderOsmMarkers();
+      }
+
+      function syncLeafletToState() {
+        if (!leafletMap) return;
+        syncingFromState = true;
+        leafletMap.setView([state.viewLat, state.viewLon], state.viewZoom, { animate: false });
+        leafletMap.invalidateSize();
+        syncingFromState = false;
+      }
+
+      function updateOsmUserLocation() {
+        if (!leafletMap || state.lat === null) return;
+        const latlng = [state.lat, state.lon];
+        if (!userMarker) {
+          const icon = L.divIcon({ className: "user-leaflet-dot", iconSize: [16, 16], iconAnchor: [8, 8] });
+          userMarker = L.marker(latlng, { icon }).addTo(leafletMap).bindTooltip("Current GPS");
+          userAccCircle = L.circle(latlng, {
+            radius: state.accuracy || 10,
+            color: "#38bdf8",
+            fillColor: "#38bdf8",
+            fillOpacity: 0.12,
+            weight: 1
+          }).addTo(leafletMap);
+        } else {
+          userMarker.setLatLng(latlng);
+          userAccCircle.setLatLng(latlng);
+          if (state.accuracy) userAccCircle.setRadius(state.accuracy);
+        }
+      }
+
+      function renderOsmMarkers() {
+        if (!leafletMap || !placeLayerGroup) return;
+        placeLayerGroup.clearLayers();
+        places.forEach(place => {
+          const color = place.color || "#00ff66";
+          const icon = L.divIcon({
+            className: "",
+            html: `<div style="width:14px;height:14px;background:${color};border:2px solid #000;border-radius:50%;box-shadow:0 0 8px ${color};"></div>`,
+            iconSize: [14, 14],
+            iconAnchor: [7, 7]
+          });
+          const marker = L.marker([place.lat, place.lon], { icon });
+          marker.bindTooltip(place.name, { direction: "top" });
+          marker.on("click", () => openDetailModal(place.id));
+          placeLayerGroup.addLayer(marker);
+        });
+      }
+
+      // --- 6. Zoomable Black Canvas (Synced to Web Mercator Zoom) ---
+      const canvas = document.getElementById("blackCanvas");
+      const ctx = canvas.getContext("2d");
+
+      function resizeCanvas() {
+        const rect = canvas.parentElement.getBoundingClientRect();
+        const dpr = window.devicePixelRatio || 1;
+        canvas.width = rect.width * dpr;
+        canvas.height = rect.height * dpr;
+        ctx.setTransform(dpr, 0, 0, dpr, 0, 0);
+        renderBlackCanvas();
+      }
+      window.addEventListener("resize", resizeCanvas);
+
+      function getCanvasMetrics() {
+        const rect = canvas.getBoundingClientRect();
+        const mpp = metersPerPxAtLatZoom(state.viewLat, state.viewZoom);
+        return {
+          width: rect.width,
+          height: rect.height,
+          cx: rect.width / 2,
+          cy: rect.height / 2,
+          metersPerPx: mpp,
+          pxPerMeter: 1 / mpp
+        };
+      }
+
+      function renderBlackCanvas() {
+        updateZoomLabel();
+        if (state.isOsmMode) return;
+        const { width, height, cx, cy, pxPerMeter } = getCanvasMetrics();
+
+        // Pure black background
+        ctx.fillStyle = "#000000";
+        ctx.fillRect(0, 0, width, height);
+
+        const viewWorld = latLonToWorldPx(state.viewLat, state.viewLon, state.viewZoom);
+
+        // User position & GPS accuracy radius circle
+        state.hitTargets = [];
+        if (state.lat !== null && state.lon !== null) {
+          const userWorld = latLonToWorldPx(state.lat, state.lon, state.viewZoom);
+          const userScreenX = cx + (userWorld.x - viewWorld.x);
+          const userScreenY = cy + (userWorld.y - viewWorld.y);
+
+          if (state.accuracy && state.accuracy > 0) {
+            const accPx = state.accuracy * pxPerMeter;
+            ctx.beginPath();
+            ctx.arc(userScreenX, userScreenY, accPx, 0, Math.PI * 2);
+            ctx.fillStyle = "rgba(56, 189, 248, 0.10)";
+            ctx.fill();
+            ctx.strokeStyle = "rgba(56, 189, 248, 0.75)";
+            ctx.lineWidth = 1.5;
+            ctx.setLineDash([5, 4]);
+            ctx.stroke();
+            ctx.setLineDash([]);
+
+            ctx.font = "11px monospace";
+            ctx.fillStyle = "#7dd3fc";
+            ctx.textAlign = "left";
+            ctx.fillText(`±${state.accuracy.toFixed(1)} m`, userScreenX + 8, userScreenY - Math.min(accPx, 120) - 6);
+          }
+
+          ctx.beginPath();
+          ctx.arc(userScreenX, userScreenY, 5, 0, Math.PI * 2);
+          ctx.fillStyle = "#38bdf8";
+          ctx.fill();
+          ctx.strokeStyle = "#000000";
+          ctx.lineWidth = 1.5;
+          ctx.stroke();
+
+          // Recorded places in synced world pixels
+          places.forEach(place => {
+            const pWorld = latLonToWorldPx(place.lat, place.lon, state.viewZoom);
+            const px = cx + (pWorld.x - viewWorld.x);
+            const py = cy + (pWorld.y - viewWorld.y);
+            const rel = latLonToOffset(state.lat, state.lon, place.lat, place.lon);
+
+            const color = place.color || "#00ff66";
+            ctx.beginPath();
+            ctx.arc(px, py, 6.5, 0, Math.PI * 2);
+            ctx.fillStyle = color;
+            ctx.fill();
+            ctx.strokeStyle = "#000000";
+            ctx.lineWidth = 1.5;
+            ctx.stroke();
+
+            ctx.font = "11px monospace";
+            ctx.textAlign = "left";
+            ctx.fillStyle = color;
+            ctx.fillText(`${place.name} (${formatDistance(rel.distance)})`, px + 10, py + 4);
+
+            state.hitTargets.push({ id: place.id, x: px, y: py, radius: 18 });
+          });
+        } else {
+          ctx.font = "12px monospace";
+          ctx.fillStyle = "#6e9b80";
+          ctx.textAlign = "center";
+          ctx.fillText("Waiting for GPS lock...", cx, cy);
+        }
+      }
+
+      resizeCanvas();
+
+      // Zoom anchored at canvas point (anchorX, anchorY), respecting OSM maxZoom
+      function zoomAtDelta(deltaZoom, anchorX, anchorY) {
+        const nextZoom = clampZoom(state.viewZoom + deltaZoom);
+        if (nextZoom === state.viewZoom) return;
+
+        const { cx, cy } = getCanvasMetrics();
+        const oldWorld = latLonToWorldPx(state.viewLat, state.viewLon, state.viewZoom);
+        const anchorWorldX = oldWorld.x + (anchorX - cx);
+        const anchorWorldY = oldWorld.y + (anchorY - cy);
+
+        const zoomRatio = Math.pow(2, nextZoom - state.viewZoom);
+        const newAnchorWorldX = anchorWorldX * zoomRatio;
+        const newAnchorWorldY = anchorWorldY * zoomRatio;
+
+        const newCenterWorldX = newAnchorWorldX - (anchorX - cx);
+        const newCenterWorldY = newAnchorWorldY - (anchorY - cy);
+        const newCenter = worldPxToLatLon(newCenterWorldX, newCenterWorldY, nextZoom);
+
+        state.viewZoom = nextZoom;
+        state.viewLat = newCenter.lat;
+        state.viewLon = newCenter.lon;
+
+        syncLeafletToState();
+        renderBlackCanvas();
+      }
+
+      document.getElementById("btnZoomIn").addEventListener("click", () => {
+        const { cx, cy } = getCanvasMetrics();
+        zoomAtDelta(0.75, cx, cy);
+      });
+
+      document.getElementById("btnZoomOut").addEventListener("click", () => {
+        const { cx, cy } = getCanvasMetrics();
+        zoomAtDelta(-0.75, cx, cy);
+      });
+
+      document.getElementById("btnRecenter").addEventListener("click", () => {
+        if (state.lat === null || state.lon === null) return;
+        state.viewLat = state.lat;
+        state.viewLon = state.lon;
+        syncLeafletToState();
+        renderBlackCanvas();
+      });
+
+      canvas.addEventListener("wheel", e => {
+        e.preventDefault();
+        const rect = canvas.getBoundingClientRect();
+        const delta = e.deltaY > 0 ? -0.35 : 0.35;
+        zoomAtDelta(delta, e.clientX - rect.left, e.clientY - rect.top);
+      }, { passive: false });
+
+      let isDragging = false;
+      let dragStartX = 0;
+      let dragStartY = 0;
+      let dragMoved = false;
+      let activePointers = new Map();
+      let lastPinchDist = null;
+
+      canvas.addEventListener("pointerdown", e => {
+        canvas.setPointerCapture(e.pointerId);
+        activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+        if (activePointers.size === 1) {
+          isDragging = true;
+          dragMoved = false;
+          dragStartX = e.clientX;
+          dragStartY = e.clientY;
+        } else if (activePointers.size === 2) {
+          isDragging = false;
+          const pts = Array.from(activePointers.values());
+          lastPinchDist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+        }
+      });
+
+      canvas.addEventListener("pointermove", e => {
+        if (!activePointers.has(e.pointerId)) return;
+        activePointers.set(e.pointerId, { x: e.clientX, y: e.clientY });
+
+        if (activePointers.size === 2) {
+          const pts = Array.from(activePointers.values());
+          const dist = Math.hypot(pts[1].x - pts[0].x, pts[1].y - pts[0].y);
+          if (lastPinchDist && dist > 0) {
+            const rect = canvas.getBoundingClientRect();
+            const midX = (pts[0].x + pts[1].x) / 2 - rect.left;
+            const midY = (pts[0].y + pts[1].y) / 2 - rect.top;
+            const deltaZoom = Math.log2(dist / lastPinchDist);
+            zoomAtDelta(deltaZoom, midX, midY);
+          }
+          lastPinchDist = dist;
+          return;
+        }
+
+        if (isDragging) {
+          const dx = e.clientX - dragStartX;
+          const dy = e.clientY - dragStartY;
+          if (Math.hypot(dx, dy) > 6) dragMoved = true;
+          if (dragMoved) {
+            const world = latLonToWorldPx(state.viewLat, state.viewLon, state.viewZoom);
+            const nextCenter = worldPxToLatLon(world.x - dx, world.y - dy, state.viewZoom);
+            state.viewLat = nextCenter.lat;
+            state.viewLon = nextCenter.lon;
+            dragStartX = e.clientX;
+            dragStartY = e.clientY;
+            syncLeafletToState();
+            renderBlackCanvas();
+          }
+        }
+      });
+
+      function handlePointerEnd(e) {
+        const wasSingleTap = activePointers.size === 1 && !dragMoved;
+        const rect = canvas.getBoundingClientRect();
+        const tapX = e.clientX - rect.left;
+        const tapY = e.clientY - rect.top;
+
+        activePointers.delete(e.pointerId);
+        if (activePointers.size < 2) lastPinchDist = null;
+        if (activePointers.size === 0) isDragging = false;
+
+        if (!wasSingleTap) return;
+
+        let closest = null;
+        let minDist = Infinity;
+        for (const target of state.hitTargets) {
+          const d = Math.hypot(tapX - target.x, tapY - target.y);
+          if (d <= target.radius && d < minDist) {
+            minDist = d;
+            closest = target;
+          }
+        }
+
+        if (closest) {
+          openDetailModal(closest.id);
+          return;
+        }
+
+        const { cx, cy } = getCanvasMetrics();
+        const viewWorld = latLonToWorldPx(state.viewLat, state.viewLon, state.viewZoom);
+        const targetCoord = worldPxToLatLon(viewWorld.x + (tapX - cx), viewWorld.y + (tapY - cy), state.viewZoom);
+
+        let source = "Canvas Tap";
+        if (state.lat !== null && state.lon !== null) {
+          const rel = latLonToOffset(state.lat, state.lon, targetCoord.lat, targetCoord.lon);
+          source = `Canvas Tap (${formatDistance(rel.distance)} from GPS)`;
+        }
+
+        openFormModal({
+          lat: targetCoord.lat,
+          lon: targetCoord.lon,
+          source
+        });
+      }
+
+      canvas.addEventListener("pointerup", handlePointerEnd);
+      canvas.addEventListener("pointercancel", handlePointerEnd);
+
+      // Toggle OSM Map <-> Black Canvas
+      const btnToggleMap = document.getElementById("btnToggleMap");
+      const osmMapDiv = document.getElementById("osmMap");
+      const canvasHudLeft = document.getElementById("canvasHudLeft");
+      const canvasHudRight = document.getElementById("canvasHudRight");
+
+      btnToggleMap.addEventListener("click", () => {
+        state.isOsmMode = !state.isOsmMode;
+        if (state.isOsmMode) {
+          btnToggleMap.classList.add("active-toggle");
+          btnToggleMap.textContent = "Show Black Canvas";
+          osmMapDiv.style.display = "block";
+          canvasHudLeft.style.display = "none";
+          canvasHudRight.style.display = "none";
+          initOsmMap();
+          syncLeafletToState();
+        } else {
+          btnToggleMap.classList.remove("active-toggle");
+          btnToggleMap.textContent = "Toggle OSM Map";
+          osmMapDiv.style.display = "none";
+          canvasHudLeft.style.display = "flex";
+          canvasHudRight.style.display = "flex";
+          if (leafletMap) {
+            const c = leafletMap.getCenter();
+            state.viewLat = c.lat;
+            state.viewLon = c.lng;
+            state.viewZoom = clampZoom(leafletMap.getZoom());
+          }
+          renderBlackCanvas();
+        }
+      });
+
+      // --- 7. Add / Edit / Detail / List Modals ---
+      const formModal = document.getElementById("formModal");
+      const detailModal = document.getElementById("detailModal");
+      const listModal = document.getElementById("listModal");
+
+      function openFormModal({ id = null, name = "", lat, lon, source = "", color = "#00ff66", note = "" }) {
+        state.editingId = id;
+        document.getElementById("formModalTitle").textContent = id ? "EDIT PLACE" : "RECORD PLACE";
+        document.getElementById("placeName").value = name;
+        document.getElementById("placeLat").value = Number(lat).toFixed(6);
+        document.getElementById("placeLon").value = Number(lon).toFixed(6);
+        document.getElementById("placeSource").value = source;
+        document.getElementById("placeColor").value = color;
+        document.getElementById("placeNote").value = note;
+        formModal.classList.add("open");
+        setTimeout(() => document.getElementById("placeName").focus(), 50);
+      }
+
+      function closeFormModal() {
+        formModal.classList.remove("open");
+        state.editingId = null;
+      }
+
+      document.getElementById("btnRecordGps").addEventListener("click", () => {
+        if (state.lat === null || state.lon === null) {
+          alert("Waiting for GPS coordinate fix...");
+          return;
+        }
+        const accStr = state.accuracy != null ? `GPS Fix (±${state.accuracy.toFixed(1)} m)` : "GPS Fix";
+        openFormModal({
+          name: `Waypoint ${places.length + 1}`,
+          lat: state.lat,
+          lon: state.lon,
+          source: accStr
+        });
+      });
+
+      document.getElementById("btnSavePlace").addEventListener("click", () => {
+        const name = document.getElementById("placeName").value.trim() || `Waypoint ${places.length + 1}`;
+        const lat = parseFloat(document.getElementById("placeLat").value);
+        const lon = parseFloat(document.getElementById("placeLon").value);
+        const source = document.getElementById("placeSource").value.trim();
+        const color = document.getElementById("placeColor").value;
+        const note = document.getElementById("placeNote").value.trim();
+
+        if (!isFinite(lat) || !isFinite(lon)) {
+          alert("Valid latitude and longitude are required.");
+          return;
+        }
+
+        if (state.editingId) {
+          const idx = places.findIndex(p => p.id === state.editingId);
+          if (idx !== -1) {
+            places[idx] = { ...places[idx], name, lat, lon, source, color, note, updatedAt: Date.now() };
+          }
+        } else {
+          places.push({
+            id: "pl_" + Date.now() + "_" + Math.random().toString(36).slice(2, 6),
+            name,
+            lat,
+            lon,
+            source,
+            color,
+            note,
+            createdAt: Date.now()
+          });
+        }
+
+        savePlacesToStorage();
+        closeFormModal();
+      });
+
+      document.getElementById("btnCloseForm").addEventListener("click", closeFormModal);
+      document.getElementById("btnCancelForm").addEventListener("click", closeFormModal);
+
+      function openDetailModal(id) {
+        const place = places.find(p => p.id === id);
+        if (!place) return;
+        state.selectedId = id;
+
+        document.getElementById("detailTitle").textContent = place.name;
+
+        let relLine = "Distance: Waiting for current GPS";
+        if (state.lat !== null && state.lon !== null) {
+          const rel = latLonToOffset(state.lat, state.lon, place.lat, place.lon);
+          relLine = `Relative: ${formatDistance(rel.distance)} at ${rel.bearing.toFixed(0)}°`;
+        }
+
+        document.getElementById("detailMeta").innerHTML = [
+          `Coords: ${place.lat.toFixed(6)}, ${place.lon.toFixed(6)}`,
+          relLine,
+          `Source: ${place.source || "Manual"}`,
+          `Recorded: ${formatDateReadable(place.createdAt)}`
+        ].join("<br>");
+
+        document.getElementById("detailNote").textContent = place.note || "No notes recorded.";
+        detailModal.classList.add("open");
+      }
+
+      document.getElementById("btnCloseDetail").addEventListener("click", () => {
+        detailModal.classList.remove("open");
+      });
+
+      document.getElementById("btnEditPlace").addEventListener("click", () => {
+        const place = places.find(p => p.id === state.selectedId);
+        detailModal.classList.remove("open");
+        if (place) openFormModal(place);
+      });
+
+      document.getElementById("btnDeletePlace").addEventListener("click", () => {
+        const place = places.find(p => p.id === state.selectedId);
+        if (!place) return;
+        if (confirm(`Delete "${place.name}"?`)) {
+          places = places.filter(p => p.id !== state.selectedId);
+          savePlacesToStorage();
+          detailModal.classList.remove("open");
+        }
+      });
+
+      document.getElementById("btnList").addEventListener("click", () => {
+        const container = document.getElementById("placesListContainer");
+        container.innerHTML = "";
+        if (places.length === 0) {
+          container.innerHTML = `<div class="detail-meta">No places saved yet. Record your current GPS or tap on the canvas.</div>`;
+        } else {
+          places.slice().reverse().forEach(place => {
+            const div = document.createElement("div");
+            div.className = "place-item";
+            let distStr = "";
+            if (state.lat !== null) {
+              const rel = latLonToOffset(state.lat, state.lon, place.lat, place.lon);
+              distStr = ` • ${formatDistance(rel.distance)}`;
+            }
+            div.innerHTML = `
+              <div>
+                <div class="place-item-name" style="color:${place.color || "#00ff66"}">${place.name}</div>
+                <div class="place-item-sub">${place.lat.toFixed(6)}, ${place.lon.toFixed(6)}${distStr}</div>
+              </div>
+              <button>View</button>
+            `;
+            div.addEventListener("click", () => {
+              listModal.classList.remove("open");
+              openDetailModal(place.id);
+            });
+            container.appendChild(div);
+          });
+        }
+        listModal.classList.add("open");
+      });
+
+      document.getElementById("btnCloseList").addEventListener("click", () => {
+        listModal.classList.remove("open");
+      });
+
+      document.getElementById("btnExportJson").addEventListener("click", () => {
+        const blob = new Blob([JSON.stringify(places, null, 2)], { type: "application/json" });
+        const a = document.createElement("a");
+        a.href = URL.createObjectURL(blob);
+        a.download = `gps-plotter-places-${Date.now()}.json`;
+        a.click();
+      });
+
+      savePlacesToStorage();
+    })();
+  </script>
+</body>
+</html>
